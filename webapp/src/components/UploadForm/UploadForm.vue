@@ -249,7 +249,7 @@ export default {
           return;
         }
 
-        const suggestedName = await BrowserDB.getNextTimelineNameForPlatform(
+        const suggestedName = await BrowserDB.generateTimelineName(
           sketchId,
           this.selectedPlatform
         );
