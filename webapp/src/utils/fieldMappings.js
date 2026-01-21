@@ -42,13 +42,10 @@ async function getActualDatabaseColumns(sketchId) {
   
   try {
     // Query first event to get column names
-    const searchResult = await BrowserDB.search(sketchId, {
-      query: '*',
-      filter: { from: 0, size: 1, indices: ['_all'] }
-    })
+    const events = await BrowserDB.getEvents(sketchId, { limit: 1 })
     
-    if (searchResult.data.objects && searchResult.data.objects.length > 0) {
-      const event = searchResult.data.objects[0]._source
+    if (events && events.length > 0) {
+      const event = events[0]
       Object.keys(event).forEach(key => {
         // Skip internal fields (starting with __)
         if (!key.startsWith('__')) {
