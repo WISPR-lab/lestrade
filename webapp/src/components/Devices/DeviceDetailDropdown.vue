@@ -1,10 +1,5 @@
 <template>
   <div class="pa-6">
-    <!-- Optional Explanation Header -->
-    <!-- <p v-if="isGeneric" class="body-2 grey--text text--darken-4 mb-6">
-      This record could not be automatically linked to a specific hardware model. This often happens when using private browsing mode or a different browser.
-    </p> -->
-
     <!-- 1. Custom Name (Only for confirmed devices) -->
     <div v-if="!isGeneric" class="mb-6">
       <v-text-field
@@ -12,7 +7,6 @@
         placeholder="Give this device a name (e.g. Work Phone)"
         outlined
         dense
-        background-color="white"
         prepend-inner-icon="mdi-pencil"
         class="rounded-lg"
         hide-details
@@ -23,46 +17,24 @@
 
     <v-divider v-if="!isGeneric" class="mb-6"></v-divider>
 
-    <!-- 2. Device Details -->
-    <div class="mb-6">
-      <div class="overline mb-2">Device details</div>
-      <v-row no-gutters>
-        <v-col cols="12" sm="4" class="mb-2">
-          <div class="body-2 grey--text text--darken-1">Manufacturer</div>
-          <div v-if="device.manufacturer && device.manufacturer !== 'Unknown'" class="body-1">{{ device.manufacturer }}</div>
-          <div v-else class="body-1 text-italic grey--text">Unknown</div>
-        </v-col>
-        <v-col cols="12" sm="4" class="mb-2">
-          <div class="body-2 grey--text text--darken-1">Model</div>
-          <div class="body-1">{{ device.model || (isGeneric ? device.label : 'Unknown') }}</div>
-        </v-col>
-        <v-col cols="12" sm="4" class="mb-2">
-          <div class="body-2 grey--text text--darken-1">Software</div>
-          <div v-if="software" class="body-1">{{ software }}</div>
-          <div v-else class="body-1 text-italic grey--text">Unknown</div>
-        </v-col>
-      </v-row>
+    <!-- 2. Device Attributes Grid -->
+    <div v-if="filteredAttributes.length > 0" class="mb-6">
+      <div class="overline mb-3">Device details</div>
+      <v-simple-table dense class="grey lighten-5">
+        <template v-slot:default>
+          <tbody>
+            <tr v-for="(value, key) in deviceAttributesObject" :key="key">
+              <td style="font-weight: 500; min-width: 280px;">{{ key }}</td>
+              <td style="word-break: break-word;">{{ formatAttributeValue(value) }}</td>
+            </tr>
+          </tbody>
+        </template>
+      </v-simple-table>
     </div>
 
     <v-divider class="mb-6"></v-divider>
 
-    <!-- 3. Sign-in activity -->
-     <!-- TODO BRING THIS BACK -->
-    <!-- <div class="mb-6">
-      <div class="overline mb-2">Sign-in activity</div>
-      <div class="body-1 mb-2">
-        <span v-if="!isGeneric">Last seen: March 10, 2024 at 10:45 AM &bull; {{ device.location }}</span>
-        <span v-else>Seen in {{ device.city }}</span>
-      </div>
-      <v-btn text color="primary" class="text-none" to="/explore">
-        Show all history
-        <v-icon right small>mdi-arrow-right</v-icon>
-      </v-btn>
-    </div>
-
-    <v-divider class="mb-6"></v-divider> -->
-
-    <!-- 4. Notes -->
+    <!-- 3. Notes -->
     <div>
       <div class="overline mb-2">Notes</div>
       <v-textarea
@@ -70,7 +42,6 @@
         :placeholder="isGeneric ? 'Add any personal notes about this record...' : 'Add any personal notes about this device...'"
         outlined
         dense
-        background-color="white"
         rows="2"
         class="rounded-lg"
         hide-details
@@ -78,7 +49,7 @@
       ></v-textarea>
     </div>
 
-    <!-- 5. Optional Help Footer -->
+    <!-- 4. Optional Help Footer for Generic Records -->
     <div v-if="isGeneric" class="mt-6 pt-4">
       <p class="body-2 grey--text text--darken-1 mb-0">
         <v-icon small color="grey" class="mr-1">mdi-information-outline</v-icon>
@@ -99,11 +70,46 @@ export default {
     isGeneric: {
       type: Boolean,
       default: false
+    }
+  },
+  computed: {
+    deviceAttributesObject() {
+      // Parse and display device attributes from the attributes JSON field
+      if (!this.device.attributes) return {}
+      
+      try {
+        let attrs = {}
+        const parsed = typeof this.device.attributes === 'string'
+          ? JSON.parse(this.device.attributes)
+          : this.device.attributes
+        
+        // Filter out null/undefined/empty string values
+        for (const [key, value] of Object.entries(parsed)) {
+          if (value !== null && value !== undefined && value !== '') {
+            attrs[key] = value
+          }
+        }
+        return attrs
+      } catch (e) {
+        console.warn('Failed to parse device attributes:', e)
+        return {}
+      }
     },
-    software: {
-      type: String,
-      default: null
+    filteredAttributes() {
+      return Object.entries(this.deviceAttributesObject)
+    }
+  },
+  methods: {
+    formatAttributeValue(value) {
+      if (typeof value === 'boolean') {
+        return value ? 'Yes' : 'No'
+      }
+      if (typeof value === 'object') {
+        return JSON.stringify(value)
+      }
+      return String(value)
     }
   }
 }
 </script>
+
