@@ -1,15 +1,29 @@
-FROM nikolaik/python-nodejs:python3.12-nodejs18-alpine
+FROM node:22-bookworm-slim
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
-RUN apk add --no-cache bash git build-base tar
+RUN apt-get update && apt-get install -y --no-install-recommends \
+	bash \
+	build-essential \
+	curl \
+	git \
+	ca-certificates \
+	tar \
+	&& uv python install 3.12 \
+	&& ln -sf "$(uv python find 3.12)" /usr/local/bin/python \
+	&& ln -sf "$(uv python find 3.12)" /usr/local/bin/python3 \
+	&& ln -sf "$(uv python find 3.12)" /usr/local/bin/python3.12 \
+	&& corepack enable \
+	&& corepack prepare yarn@1.22.22 --activate \
+	&& rm -rf /var/lib/apt/lists/*
 
+ENV UV_PYTHON=3.12
 WORKDIR /workspace
 
 COPY pyproject.toml uv.lock ./
+COPY UA-Extract-purepy ./UA-Extract-purepy
 RUN uv sync --frozen
 
-COPY package.json yarn.lock ./
 COPY webapp/package.json webapp/yarn.lock ./webapp/
 RUN cd webapp && yarn install
 
