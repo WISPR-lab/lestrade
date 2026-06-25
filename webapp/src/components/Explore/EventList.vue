@@ -64,7 +64,7 @@ limitations under the License.
     </v-dialog> -->
 
     <div v-if="!eventList.objects.length && !searchInProgress && !currentQueryString">
-      <ts-explore-welcome-card></ts-explore-welcome-card>
+      <welcome-card></welcome-card>
     </div>
 
     <div v-if="!eventList.objects.length && !searchInProgress && currentQueryString" class="ml-3">
@@ -534,7 +534,7 @@ import TsEventTagMenu from './EventTagMenu.vue'
 import TsEventTagDialog from './EventTagDialog.vue'
 import TsEventActionMenu from './EventActionMenu.vue'
 import TsEventTags from './EventTags.vue'
-import TsExploreWelcomeCard from './ExploreWelcomeCard.vue'
+import WelcomeCard from './WelcomeCard.vue'
 import TsSearchNotFoundCard from './SearchNotFoundCard.vue'
 
 const defaultQueryFilter = () => {
@@ -568,7 +568,7 @@ export default {
     TsEventTagDialog,
     TsEventActionMenu,
     TsEventTags,
-    TsExploreWelcomeCard,
+    WelcomeCard,
     TsSearchNotFoundCard,
   },
   props: {
