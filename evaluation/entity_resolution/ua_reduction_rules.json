@@ -1,0 +1,69 @@
+{
+  "description": "User-agent rewrite rules that simulate present-day browser user-agent reduction on the FP-Stalker dataset (2015-2017). Each rule applies only to records whose ORIGINAL user agent, parsed by LEStrADE's parser and device normalization, has a client name in clients and an OS type in os_types. Rules are applied in the order listed, to the raw user-agent string, before parsing. Records matched by no rule are left unchanged.",
+  "unchanged_note": "Firefox on Windows and Linux, Opera, Internet Explorer, iOS Safari, and all other browsers are left unchanged because no source was found showing that they reduce these fields today.",
+  "rules": [
+    {
+      "id": "chrome_version",
+      "clients": ["chrome", "chromium", "chrome :: cros x86_64"],
+      "os_types": ["windows", "macos", "linux"],
+      "find": "(Chrome|Chromium)/(\\d+)\\.\\d+\\.\\d+\\.\\d+",
+      "replace": "\\1/\\2.0.0.0",
+      "explanation": "Chrome 101 (April 2022) began reporting only its major version, replacing the minor, build, and patch numbers with 0.0.0.",
+      "source": "https://www.chromium.org/updates/ua-reduction"
+    },
+    {
+      "id": "chrome_windows_platform",
+      "clients": ["chrome", "chromium"],
+      "os_types": ["windows"],
+      "find": "^Mozilla/5\\.0 \\([^)]*\\)",
+      "replace": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      "explanation": "Chrome 107 (October 2022) froze the desktop platform token, so every Windows version reports Windows NT 10.0; Win64; x64.",
+      "source": "https://goo.gle/ua-reduction"
+    },
+    {
+      "id": "chrome_macos_platform",
+      "clients": ["chrome", "chromium"],
+      "os_types": ["macos"],
+      "find": "^Mozilla/5\\.0 \\([^)]*\\)",
+      "replace": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+      "explanation": "Chrome 107 (October 2022) froze the macOS platform token at Intel Mac OS X 10_15_7, after first capping the reported macOS version at 10_15_7 in 2021.",
+      "source": "https://goo.gle/ua-reduction"
+    },
+    {
+      "id": "chrome_linux_platform",
+      "clients": ["chrome", "chromium"],
+      "os_types": ["linux"],
+      "find": "^Mozilla/5\\.0 \\([^)]*\\)",
+      "replace": "Mozilla/5.0 (X11; Linux x86_64)",
+      "explanation": "Chrome 107 (October 2022) froze the Linux platform token to X11; Linux x86_64.",
+      "source": "https://goo.gle/ua-reduction"
+    },
+    {
+      "id": "chrome_chromeos_platform",
+      "clients": ["chrome :: cros x86_64"],
+      "os_types": ["linux"],
+      "find": "^Mozilla/5\\.0 \\([^)]*\\)",
+      "replace": "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)",
+      "explanation": "Chrome 107 (October 2022) froze the ChromeOS platform token to X11; CrOS x86_64 14541.0.0.",
+      "source": "https://goo.gle/ua-reduction"
+    },
+    {
+      "id": "safari_macos_version",
+      "clients": ["safari"],
+      "os_types": ["macos"],
+      "find": "Mac OS X 10_\\d+(_\\d+)?",
+      "replace": "Mac OS X 10_15_7",
+      "explanation": "Safari capped its reported macOS version to the 10.15 series in 2020 with macOS Big Sur, and has reported 10_15_7 since.",
+      "source": "https://bugs.webkit.org/show_bug.cgi?id=216593"
+    },
+    {
+      "id": "firefox_macos_version",
+      "clients": ["firefox"],
+      "os_types": ["macos"],
+      "find": "Mac OS X 10\\.\\d+",
+      "replace": "Mac OS X 10.15",
+      "explanation": "Firefox capped its reported macOS version at 10.15 by February 2021, alongside Safari and Chrome.",
+      "source": "https://www.otsukare.info/2021/02/15/capping-macos-user-agent"
+    }
+  ]
+}
