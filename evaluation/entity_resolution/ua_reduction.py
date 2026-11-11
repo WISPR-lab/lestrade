@@ -4,20 +4,19 @@ FP Stalker entity-resolution evaluation on present-day (reduced) user agents.
 FP Stalker was collected in 2015-2017, before browsers reduced the information in
 their user-agent strings. This rewrites each record's userAgentHttp the way present-day
 browsers report it (rules in ua_reduction_rules.json, matched on the classification of
-the ORIGINAL string), checks the rewrite, then runs the unchanged run_eval from run.py on
-the rewritten data. Rows are neither removed nor reordered, so with the same seed, K and
-max_days grid, each run pairs trial-for-trial with a run.py run on the original data.
+the ORIGINAL string), checks the rewrite, then runs plot_all_sampling's recompute path
+(all three sampling regimes through the unchanged run_eval) on the rewritten data. Output
+has the same layout and keys as a plot_all_sampling run; only the description differs.
 
 Reads:  evaluation/entity_resolution/data_raw/fp_stalker.duckdb  (never written)
         evaluation/entity_resolution/ua_reduction_rules.json
 Writes: evaluation/entity_resolution/data_raw/fp_stalker_reduced.duckdb  (rebuilt every run)
-        evaluation/entity_resolution/runs/ua_reduction_<timestamp>/{results.csv, summary.json}
+        evaluation/entity_resolution/runs/ua_reduction_<timestamp>/{full,n30,n60}/{results.csv, summary.json}
+        evaluation/entity_resolution/runs/ua_reduction_<timestamp>/<metric>_all_sampling.pdf
 
 Usage:
-    uv run python -m evaluation.entity_resolution.ua_reduction
-    uv run python -m evaluation.entity_resolution.ua_reduction --window-days 30
-    uv run python -m evaluation.entity_resolution.ua_reduction --trials 1000 --window-days 30
-    uv run python -m evaluation.entity_resolution.ua_reduction --no-download
+    uv run python -m evaluation.entity_resolution.ua_reduction --metric bcubed_f1
+    uv run python -m evaluation.entity_resolution.ua_reduction --metric mean_bcubed_precision --table
 """
 import argparse
 import contextlib
@@ -43,16 +42,17 @@ import evaluation.entity_resolution.config as cf
 from evaluation.entity_resolution import fetch_data
 from evaluation.entity_resolution.config import (
     DB_TABLE,
-    DEFAULT_N_TRIALS,
-    DEFAULT_SEED,
     EXPECTED_FP_STALKER_ROWS,
     FP_STALKER_DB,
-    K_OPTIONS,
-    MAX_DAYS_CLIENT_OPTIONS,
     RAW_DATA_DIR,
     RUNS_DIR,
 )
-from evaluation.entity_resolution.run import run_eval
+from evaluation.entity_resolution.plot_all_sampling import (
+    _METRICS,
+    REGIMES,
+    export_summary_csv,
+    plot_all_sampling,
+)
 from python_core.device_grouping2.client_os_upgrades import (
     BASE_ATTRIBUTES,
     CLIENT_VERSION,
@@ -198,69 +198,67 @@ def _checks(orig: pd.DataFrame, total_changed: int) -> None:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="FP Stalker BCubed eval on reduced (present-day) user agents")
-    parser.add_argument("--trials", "-n", type=int, default=DEFAULT_N_TRIALS,
-                        help=f"Trials per (k, max_days) cell (default: {DEFAULT_N_TRIALS})")
-    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    parser.add_argument("--k", type=int, nargs="+", default=K_OPTIONS,
-                        help="K values to sweep (default: %(default)s)")
-    parser.add_argument("--days", type=int, nargs="+", default=MAX_DAYS_CLIENT_OPTIONS,
-                        help="max_days_client values to sweep (default: %(default)s)")
-    parser.add_argument("--window-days", type=int, default=None,
-                        help="Filter dataset to a random N-day timestamp window before drawing K tracking_ids. None = full dataset.")
-    parser.add_argument("--no-download", action="store_true",
-                        help="Skip the download prompt; fail if DB is not already present")
-    parser.add_argument("--no-plot", action="store_true",
-                        help="Skip heatmap generation after sweep")
+    parser = argparse.ArgumentParser(description="Plot 3-panel ER metric heatmaps across sampling regimes, on reduced user agents.")
+    parser.add_argument("--metric", required=True, choices=list(_METRICS.keys()),
+                        help="Metric to plot (e.g. bcubed_f1, mean_bcubed_precision, mean_bcubed_recall, bcubed_f05).")
     parser.add_argument("--vmin", type=float, default=None,
-                        help="Override default vmin for all plot gradients.")
+                        help="Override vmin for color scale.")
+    parser.add_argument("--vmax", type=float, default=None,
+                        help="Override vmax for color scale.")
+    parser.add_argument("--vcenter", type=float, default=None,
+                        help="Center point for TwoSlopeNorm (e.g. 0.85 to expand high range 0.85-1.00).")
+    parser.add_argument("--gamma", type=float, default=1.0,
+                        help="Gamma exponent for PowerNorm (e.g. 2.0 or 2.5 to expand high contrast).")
+    parser.add_argument("--title", type=str, default=None,
+                        help="Override main figure title.")
+    parser.add_argument("--cmap", type=str, default="YlGnBu",
+                        help="Colormap palette (default: YlGnBu. Try: viridis, YlGn, crest, magma).")
+    parser.add_argument("--table", action="store_true",
+                        help="Export summary table to CSV.")
+    parser.add_argument("--out", type=Path, default=None,
+                        help="Output file path (.pdf or .png).")
     args = parser.parse_args()
 
-    print("=== FP Stalker UA Reduction Evaluation ===")
-    print(f"Window days: {args.window_days} | Trials per cell: {args.trials} | Seed: {args.seed}")
-    print(f"K: {args.k} | max_days: {args.days}")
-
-    if args.no_download:
-        if not FP_STALKER_DB.exists():
-            print(f"ERROR: --no-download set but {FP_STALKER_DB} does not exist. Run without --no-download first.")
-            sys.exit(1)
-    else:
-        fetch_data.fetch()
-
+    fetch_data.fetch()
     with open(RULES_PATH) as f:
         rules = json.load(f)["rules"]
     orig = _read_table(FP_STALKER_DB)
-    counts, total_changed, built_at = _build(rules, orig)
+    _, total_changed, _ = _build(rules, orig)
     _checks(orig, total_changed)
 
     ts = datetime.datetime.now().isoformat().replace(":", "-").replace(".", "-")
-    print("[RUN EVAL] run_eval on reduced user agents")
-    with _use_reduced_db():
-        run_dir, _ = run_eval(
-            window_days=args.window_days,
-            trials=args.trials,
-            seed=args.seed,
-            k_options=args.k,
-            days_options=args.days,
-            run_dir=RUNS_DIR / f"ua_reduction_{ts}",
-            no_download=True,
-            no_plot=args.no_plot,
-            vmin=args.vmin,
-        )
+    default_run_dir = RUNS_DIR / f"ua_reduction_{ts}"
+    try:
+        with _use_reduced_db():
+            out = plot_all_sampling(
+                regime_dirs={},
+                metric=args.metric,
+                vmin=args.vmin,
+                vmax=args.vmax,
+                vcenter=args.vcenter,
+                gamma=args.gamma,
+                out=args.out,
+                title_override=args.title,
+                cmap=args.cmap,
+                default_run_dir=default_run_dir,
+            )
+        print(f"Saved figure: {out}")
+    finally:
+        # mark whatever regimes finished, even if a later one crashed
+        for regime in REGIMES:
+            summary_path = default_run_dir / regime["key"] / "summary.json"
+            if summary_path.exists():
+                with open(summary_path) as f:
+                    summary = json.load(f)
+                summary["run"]["description"] = summary["run"]["description"].replace(
+                    "FP Stalker BCubed eval", "FP Stalker BCubed eval, reduced user agents", 1)
+                with open(summary_path, "w") as f:
+                    json.dump(summary, f, indent=4)
 
-    with open(run_dir / "summary.json") as f:
-        summary = json.load(f)
-    summary["dataset"]["db"] = str(REDUCED_DB)
-    summary["rules"] = {
-        "file": RULES_PATH.name,
-        "reduced_db_built_at": built_at,
-        "num_rules": len(rules),
-        "rules": [{"id": r["id"], "explanation": r["explanation"], "records_changed": counts[r["id"]]}
-                  for r in rules],
-        "total_records_changed": total_changed,
-    }
-    with open(run_dir / "summary.json", "w") as f:
-        json.dump(summary, f, indent=4)
+    if args.table:
+        target_dir = out.parent if out else default_run_dir
+        regime_csvs = {r["key"]: default_run_dir / r["key"] / "results.csv" for r in REGIMES}
+        export_summary_csv(regime_csvs, target_dir / "summary_table.csv")
 
 
 if __name__ == "__main__":
