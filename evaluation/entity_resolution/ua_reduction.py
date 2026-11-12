@@ -64,20 +64,30 @@ from python_core.device_grouping2.client_os_upgrades import (
 from python_core.field_normalization.device import normalize_device_fields
 from python_core.field_normalization.user_agent import UserAgentParser
 
-REDUCED_DB = RAW_DATA_DIR / "fp_stalker_reduced.duckdb"
+# v1 (fp_stalker_reduced.duckdb) used the first, narrower rules; kept untouched for the earlier runs
+REDUCED_DB = RAW_DATA_DIR / "fp_stalker_reduced_v2.duckdb"
 RULES_PATH = Path(__file__).resolve().parent / "ua_reduction_rules.json"
 
 EXPECTED_TRACKING_IDS = 1819
 EXPECTED_RULE_COUNTS = {
-    "chrome_version": 5238,
-    "chrome_windows_platform": 2627,
-    "chrome_macos_platform": 1621,
-    "chrome_linux_platform": 317,
-    "chrome_chromeos_platform": 21,
+    "chrome_version": 6280,
+    "chrome_windows_platform": 2914,
+    "chrome_macos_platform": 1836,
+    "chrome_linux_platform": 357,
+    "chrome_bsd_platform": 495,
+    "chrome_chromeos_platform": 32,
+    "chrome_android_platform": 10,
+    "vivaldi_token": 10,
     "safari_macos_version": 394,
+    "safari_ipad_desktop": 30,
+    "safari_ios_version": 20,
+    "firefox_windows_version": 2360,
+    "firefox_windows_wow64": 2230,
+    "firefox_linux_cpu": 451,
+    "firefox_freebsd_platform": 66,
     "firefox_macos_version": 833,
 }
-EXPECTED_TOTAL_CHANGED = 6912
+EXPECTED_TOTAL_CHANGED = 11557
 
 # heuristic's required fields, as parser keys (no attr__ prefix)
 _REQUIRED = [
@@ -163,11 +173,13 @@ def _build(rules: list[dict], raw: pd.DataFrame) -> tuple[dict, int, str]:
         sys.exit(1)
     built_at = datetime.datetime.now().isoformat()
     counts = {r["id"]: 0 for r in rules}
-    reduced, total = [], 0
+    reduced, total, groups = [], 0, []
     for ua_string in tqdm(raw["userAgentHttp"], desc="Reducing UA strings"):
-        new, hits = _apply_rules(ua_string, _parse(ua_string), rules)
+        parsed = _parse(ua_string)
+        new, hits = _apply_rules(ua_string, parsed, rules)
         reduced.append(new)
         total += bool(hits)
+        groups.append((parsed.get("norm__client_name"), parsed.get("norm__os_type"), bool(hits)))
         for h in hits:
             counts[h] += 1
 
@@ -190,6 +202,13 @@ def _build(rules: list[dict], raw: pd.DataFrame) -> tuple[dict, int, str]:
     print(f"  {'total':<26} {total:>6} of {len(raw)}")
     if total != EXPECTED_TOTAL_CHANGED:
         print(f"[WARNING] total changed {total}, expected {EXPECTED_TOTAL_CHANGED}")
+
+    # coverage by client x OS, so a large group the rules miss is visible
+    cov = pd.DataFrame(groups, columns=["client", "os_type", "rewritten"])
+    cov = cov.groupby(["client", "os_type"], dropna=False)["rewritten"].agg(records="size", rewritten="sum")
+    cov["pct_of_data"] = (100 * cov["records"] / len(raw)).round(1)
+    print("\nCoverage (largest client x OS groups):")
+    print(cov.sort_values("records", ascending=False).head(25).to_string())
     return counts, total, built_at
 
 

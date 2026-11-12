@@ -1,28 +1,28 @@
 {
-  "description": "User-agent rewrite rules that simulate present-day browser user-agent reduction on the FP-Stalker dataset (2015-2017). Each rule applies only to records whose ORIGINAL user agent, parsed by LEStrADE's parser and device normalization, has a client name in clients and an OS type in os_types. Rules are applied in the order listed, to the raw user-agent string, before parsing. Records matched by no rule are left unchanged.",
-  "unchanged_note": "Firefox on Windows and Linux, Opera, Internet Explorer, iOS Safari, and all other browsers are left unchanged because no source was found showing that they reduce these fields today.",
+  "description": "User-agent rewrite rules that simulate present-day browser user-agent reduction on the FP-Stalker dataset (2015-2017). Each rule applies only to records whose ORIGINAL user agent, parsed by LEStrADE's parser and device normalization, has a client name in clients and an OS type in os_types (null = OS type not parsed). Rules are applied in the order listed, to the raw user-agent string, before parsing. Records matched by no rule are left unchanged.",
+  "unchanged_note": "Left unchanged because no source shows a present-day reduction, or because the browser no longer exists: Internet Explorer, legacy EdgeHTML Edge, Presto Opera and Opera Mini, Android WebView (Chromium: no current plans), Chrome and other third-party browsers on iOS (they send the real iOS version), Firefox on Android (only versions below Android 10 are raised to 10, and FP-Stalker's Firefox Android strings carry no version), Firefox on OpenBSD and NetBSD, Chrome on NetBSD, Linux distribution tokens such as Ubuntu or Fedora (still added by distribution packages), the OPR version token in Opera, and Gecko or WebKit forks such as Pale Moon, SeaMonkey, Waterfox, Cyberfox, Midori, GNOME Web, Konqueror.",
   "rules": [
     {
       "id": "chrome_version",
-      "clients": ["chrome", "chromium", "chrome :: cros x86_64"],
-      "os_types": ["windows", "macos", "linux"],
+      "clients": ["chrome", "chromium", "chrome :: cros x86_64", "chrome :: cros armv7l", "chrome :: cros i686", "chrome mobile", "opera", "opera mobile", "vivaldi", "iron", "comodo dragon", "iridium", "chrome :: aol"],
+      "os_types": ["windows", "macos", "linux", "android", null],
       "find": "(Chrome|Chromium)/(\\d+)\\.\\d+\\.\\d+\\.\\d+",
       "replace": "\\1/\\2.0.0.0",
-      "explanation": "Chrome 101 (April 2022) began reporting only its major version, replacing the minor, build, and patch numbers with 0.0.0.",
+      "explanation": "Chrome 101 (April 2022) began reporting only its major version, replacing the minor, build, and patch numbers with 0.0.0; Chromium-based browsers (Opera, Vivaldi, Edge and forks) build their UA from the same Chromium code.",
       "source": "https://www.chromium.org/updates/ua-reduction"
     },
     {
       "id": "chrome_windows_platform",
-      "clients": ["chrome", "chromium"],
+      "clients": ["chrome", "chromium", "opera", "vivaldi", "iron", "comodo dragon", "chrome :: aol"],
       "os_types": ["windows"],
       "find": "^Mozilla/5\\.0 \\([^)]*\\)",
       "replace": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-      "explanation": "Chrome 107 (October 2022) froze the desktop platform token, so every Windows version reports Windows NT 10.0; Win64; x64.",
+      "explanation": "Chrome 107 (October 2022) froze the desktop platform token, so every Windows version reports Windows NT 10.0; Win64; x64 (GetUnifiedPlatform in Chromium's user_agent_utils.cc).",
       "source": "https://goo.gle/ua-reduction"
     },
     {
       "id": "chrome_macos_platform",
-      "clients": ["chrome", "chromium"],
+      "clients": ["chrome", "chromium", "opera", "vivaldi", "iridium"],
       "os_types": ["macos"],
       "find": "^Mozilla/5\\.0 \\([^)]*\\)",
       "replace": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
@@ -31,7 +31,7 @@
     },
     {
       "id": "chrome_linux_platform",
-      "clients": ["chrome", "chromium"],
+      "clients": ["chrome", "chromium", "opera"],
       "os_types": ["linux"],
       "find": "^Mozilla/5\\.0 \\([^)]*\\)",
       "replace": "Mozilla/5.0 (X11; Linux x86_64)",
@@ -39,13 +39,40 @@
       "source": "https://goo.gle/ua-reduction"
     },
     {
+      "id": "chrome_bsd_platform",
+      "clients": ["chrome"],
+      "os_types": [null],
+      "find": "^Mozilla/5\\.0 \\(X11; (FreeBSD|OpenBSD)[^)]*\\)",
+      "replace": "Mozilla/5.0 (X11; Linux x86_64)",
+      "explanation": "The FreeBSD and OpenBSD Chromium ports add IS_BSD to the Linux branch of GetUnifiedPlatform, so Chrome on these systems reports X11; Linux x86_64.",
+      "source": "https://cgit.freebsd.org/ports/plain/www/chromium/files/patch-components_embedder__support_user__agent__utils.cc"
+    },
+    {
       "id": "chrome_chromeos_platform",
-      "clients": ["chrome :: cros x86_64"],
-      "os_types": ["linux"],
+      "clients": ["chrome :: cros x86_64", "chrome :: cros armv7l", "chrome :: cros i686"],
+      "os_types": ["linux", null],
       "find": "^Mozilla/5\\.0 \\([^)]*\\)",
       "replace": "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)",
-      "explanation": "Chrome 107 (October 2022) froze the ChromeOS platform token to X11; CrOS x86_64 14541.0.0.",
+      "explanation": "Chrome 107 (October 2022) froze the ChromeOS platform token to X11; CrOS x86_64 14541.0.0 on every ChromeOS device, including ARM.",
       "source": "https://goo.gle/ua-reduction"
+    },
+    {
+      "id": "chrome_android_platform",
+      "clients": ["chrome mobile", "opera mobile"],
+      "os_types": ["android"],
+      "find": "^Mozilla/5\\.0 \\(Linux; (U; )?Android [^)]*\\)",
+      "replace": "Mozilla/5.0 (Linux; Android 10; K)",
+      "explanation": "Chrome 110 (February 2023) froze the Android platform token to Linux; Android 10; K, hiding the Android version and device model.",
+      "source": "https://www.chromium.org/updates/ua-reduction"
+    },
+    {
+      "id": "vivaldi_token",
+      "clients": ["vivaldi"],
+      "os_types": ["windows", "macos", "linux"],
+      "find": " Vivaldi/[\\d.]+",
+      "replace": "",
+      "explanation": "Vivaldi 2.10 (December 2019) removed its own token, sending a user agent identical to Chrome's.",
+      "source": "https://vivaldi.com/press/releases/vivaldi-2-10-no-strings-attached/"
     },
     {
       "id": "safari_macos_version",
@@ -55,6 +82,60 @@
       "replace": "Mac OS X 10_15_7",
       "explanation": "Safari capped its reported macOS version to the 10.15 series in 2020 with macOS Big Sur, and has reported 10_15_7 since.",
       "source": "https://bugs.webkit.org/show_bug.cgi?id=216593"
+    },
+    {
+      "id": "safari_ipad_desktop",
+      "clients": ["mobile safari"],
+      "os_types": ["ios"],
+      "find": "^Mozilla/5\\.0 \\(iPad; CPU OS [\\d_]+ like Mac OS X\\)(.*?) Mobile/\\S+",
+      "replace": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)\\1",
+      "explanation": "Safari on iPad has sent the macOS desktop user agent by default since iPadOS 13, and still does on iPadOS 26.",
+      "source": "https://nielsleenheer.com/articles/2025/the-user-agent-string-of-safari-on-ios-26-and-macos-26/"
+    },
+    {
+      "id": "safari_ios_version",
+      "clients": ["mobile safari"],
+      "os_types": ["ios"],
+      "find": "OS \\d+_\\d+(_\\d+)? like Mac OS X",
+      "replace": "OS 18_6 like Mac OS X",
+      "explanation": "Safari on iOS 26 (September 2025) froze the reported iOS version at 18_6.",
+      "source": "https://bugs.webkit.org/show_bug.cgi?id=298260"
+    },
+    {
+      "id": "firefox_windows_version",
+      "clients": ["firefox"],
+      "os_types": ["windows"],
+      "find": "Windows NT \\d+\\.\\d+",
+      "replace": "Windows NT 10.0",
+      "explanation": "Firefox 117 (August 2023) hard-coded the reported Windows version as 10.0, after capping it at 10.0 in Firefox 88.",
+      "source": "https://bugzilla.mozilla.org/show_bug.cgi?id=1841425"
+    },
+    {
+      "id": "firefox_windows_wow64",
+      "clients": ["firefox"],
+      "os_types": ["windows"],
+      "find": "; WOW64",
+      "replace": "; Win64; x64",
+      "explanation": "Firefox 69 (September 2019) stopped revealing 32-bit Firefox on 64-bit Windows, reporting Win64; x64 instead of WOW64.",
+      "source": "https://bugzilla.mozilla.org/show_bug.cgi?id=1559747"
+    },
+    {
+      "id": "firefox_linux_cpu",
+      "clients": ["firefox", "iceweasel"],
+      "os_types": ["linux"],
+      "find": "Linux (i686 on x86_64|i686|armv\\w+|aarch64)",
+      "replace": "Linux x86_64",
+      "explanation": "Firefox 127 (June 2024) reports every Linux CPU, including 32-bit x86 and ARM, as x86_64; Iceweasel is Debian's rebranded Firefox, now shipped as Firefox.",
+      "source": "https://bugzilla.mozilla.org/show_bug.cgi?id=1873273"
+    },
+    {
+      "id": "firefox_freebsd_platform",
+      "clients": ["firefox"],
+      "os_types": [null],
+      "find": "^Mozilla/5\\.0 \\(X11; FreeBSD [^;)]*",
+      "replace": "Mozilla/5.0 (X11; Linux x86_64",
+      "explanation": "Since Firefox 123 (February 2024) the FreeBSD Firefox port reports X11; Linux x86_64 instead of FreeBSD.",
+      "source": "https://lists.freebsd.org/archives/freebsd-gecko/2024-February/002293.html"
     },
     {
       "id": "firefox_macos_version",
