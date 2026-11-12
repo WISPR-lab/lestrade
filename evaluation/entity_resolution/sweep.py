@@ -19,7 +19,7 @@ def _bcubed(df: pd.DataFrame, pred_col: str) -> tuple[float, float]:
     return precision, recall
 
 
-def _run_trial(trial_df: pd.DataFrame, max_days_client: int) -> tuple[float, float]:
+def _run_trial(trial_df: pd.DataFrame, max_days_client: int, stats: dict = None) -> tuple[float, float]:
     """
     trial_df: DataFrame containing all records for K sampled tracking_ids.
     Returns (bcubed_precision, bcubed_recall).
@@ -32,6 +32,9 @@ def _run_trial(trial_df: pd.DataFrame, max_days_client: int) -> tuple[float, flo
     for i, group in enumerate(graph.get_groups()):
         pred.loc[group.df.index] = f"group_{i}"
     trial_df["_pred"] = pred
+    if stats is not None:
+        per_group = trial_df.groupby("_pred")["tracking_id"].nunique()
+        stats.update(n_records=len(trial_df), n_groups=len(per_group), n_mixed_groups=int((per_group > 1).sum()))
     return _bcubed(trial_df, "_pred")
 
 
@@ -48,10 +51,12 @@ def run_sweep(
     n_trials: int,
     seed: int,
     window_days: int = None,
+    trial_log: list = None,
 ) -> list[dict]:
     """
     Returns a list of result dicts, one per (k, max_days, trial) combination.
     Caller can aggregate however they like.
+    If trial_log is given, one dict per trial is appended to it (does not touch the RNG).
     """
     rng = np.random.default_rng(seed)
     df = df.copy()
@@ -85,9 +90,22 @@ def run_sweep(
 
                 sampled_ids = rng.choice(pool, size=k, replace=False)
                 trial_df = sub_df[sub_df["tracking_id"].isin(sampled_ids)].copy()
-                p, r = _run_trial(trial_df, max_days_client=max_days)
+                stats = {} if trial_log is not None else None
+                p, r = _run_trial(trial_df, max_days_client=max_days, stats=stats)
                 precisions.append(p)
                 recalls.append(r)
+                if trial_log is not None:
+                    trial_log.append({
+                        "k": k,
+                        "max_days_client": max_days,
+                        "trial": len(precisions) - 1,
+                        "bcubed_precision": p,
+                        "bcubed_recall": r,
+                        "sampled_ids": " ".join(map(str, sampled_ids)),
+                        # the window's t0 is one of its own timestamps, so min() recovers it
+                        "window_t0": sub_df["timestamp"].min() if window_days else None,
+                        **stats,
+                    })
 
             mean_p = float(np.mean(precisions))
             mean_r = float(np.mean(recalls))

@@ -13,10 +13,13 @@ Reads:  evaluation/entity_resolution/data_raw/fp_stalker.duckdb  (never written)
 Writes: evaluation/entity_resolution/data_raw/fp_stalker_reduced.duckdb  (rebuilt every run)
         evaluation/entity_resolution/runs/ua_reduction_<timestamp>/{full,n30,n60}/{results.csv, summary.json}
         evaluation/entity_resolution/runs/ua_reduction_<timestamp>/<metric>_all_sampling.pdf
+        with --both: ua_reduction_<timestamp>/{original,reduced}/... (same layout each)
+                     and ua_reduction_<timestamp>/full_trial_results.csv (one row per trial)
 
 Usage:
     uv run python -m evaluation.entity_resolution.ua_reduction --metric bcubed_f1
     uv run python -m evaluation.entity_resolution.ua_reduction --metric mean_bcubed_precision --table
+    uv run python -m evaluation.entity_resolution.ua_reduction --metric bcubed_f1 --table --both
 """
 import argparse
 import contextlib
@@ -39,7 +42,7 @@ import pandas as pd
 from tqdm import tqdm
 
 import evaluation.entity_resolution.config as cf
-from evaluation.entity_resolution import fetch_data
+from evaluation.entity_resolution import fetch_data, sweep
 from evaluation.entity_resolution.config import (
     DB_TABLE,
     EXPECTED_FP_STALKER_ROWS,
@@ -124,6 +127,27 @@ def _use_reduced_db():
         yield
     finally:
         cf.FP_STALKER_DB = saved
+
+
+@contextlib.contextmanager
+def _log_trials(csv_path: Path, condition: str):
+    """Append every trial of every run_sweep call to csv_path."""
+    # ponytail: patches sweep.run_sweep (run_eval calls it via the module) instead of threading trial_log through plot_all_sampling and run_eval
+    real = sweep.run_sweep
+    regime_of = {r["window_days"]: r["key"] for r in REGIMES}
+
+    def logged(*args, **kwargs):
+        trials = []
+        results = real(*args, trial_log=trials, **kwargs)
+        rows = pd.DataFrame([{"condition": condition, "regime": regime_of[kwargs.get("window_days")], **t} for t in trials])
+        rows.to_csv(csv_path, mode="a", header=not csv_path.exists(), index=False)
+        return results
+
+    sweep.run_sweep = logged
+    try:
+        yield
+    finally:
+        sweep.run_sweep = real
 
 
 def _check(name: str, ok: bool, detail: str = "") -> None:
@@ -216,7 +240,9 @@ def main():
     parser.add_argument("--table", action="store_true",
                         help="Export summary table to CSV.")
     parser.add_argument("--out", type=Path, default=None,
-                        help="Output file path (.pdf or .png).")
+                        help="Output file path (.pdf or .png). Ignored with --both.")
+    parser.add_argument("--both", action="store_true",
+                        help="Run original and reduced into original/ and reduced/ subdirs, plus full_trial_results.csv with every trial.")
     args = parser.parse_args()
 
     fetch_data.fetch()
@@ -227,9 +253,23 @@ def main():
     _checks(orig, total_changed)
 
     ts = datetime.datetime.now().isoformat().replace(":", "-").replace(".", "-")
-    default_run_dir = RUNS_DIR / f"ua_reduction_{ts}"
+    top_dir = RUNS_DIR / f"ua_reduction_{ts}"
+    if not args.both:
+        _run_regimes(args, "reduced", top_dir, args.out)
+        return
+    top_dir.mkdir(parents=True, exist_ok=True)
+    trial_csv = top_dir / "full_trial_results.csv"
+    for condition in ["original", "reduced"]:
+        with _log_trials(trial_csv, condition):
+            _run_regimes(args, condition, top_dir / condition, None)
+    print(f"Per-trial results: {trial_csv}")
+
+
+def _run_regimes(args: argparse.Namespace, condition: str, run_dir: Path, out: Path) -> None:
+    """plot_all_sampling's recompute path (full/n30/n60 under run_dir) for one condition."""
+    db = _use_reduced_db() if condition == "reduced" else contextlib.nullcontext()
     try:
-        with _use_reduced_db():
+        with db:
             out = plot_all_sampling(
                 regime_dirs={},
                 metric=args.metric,
@@ -237,16 +277,16 @@ def main():
                 vmax=args.vmax,
                 vcenter=args.vcenter,
                 gamma=args.gamma,
-                out=args.out,
+                out=out,
                 title_override=args.title,
                 cmap=args.cmap,
-                default_run_dir=default_run_dir,
+                default_run_dir=run_dir,
             )
         print(f"Saved figure: {out}")
     finally:
         # mark whatever regimes finished, even if a later one crashed
-        for regime in REGIMES:
-            summary_path = default_run_dir / regime["key"] / "summary.json"
+        for regime in REGIMES if condition == "reduced" else []:
+            summary_path = run_dir / regime["key"] / "summary.json"
             if summary_path.exists():
                 with open(summary_path) as f:
                     summary = json.load(f)
@@ -256,9 +296,8 @@ def main():
                     json.dump(summary, f, indent=4)
 
     if args.table:
-        target_dir = out.parent if out else default_run_dir
-        regime_csvs = {r["key"]: default_run_dir / r["key"] / "results.csv" for r in REGIMES}
-        export_summary_csv(regime_csvs, target_dir / "summary_table.csv")
+        regime_csvs = {r["key"]: run_dir / r["key"] / "results.csv" for r in REGIMES}
+        export_summary_csv(regime_csvs, out.parent / "summary_table.csv")
 
 
 if __name__ == "__main__":
