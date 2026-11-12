@@ -27,6 +27,7 @@ import datetime
 import json
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 _root = Path(__file__).resolve().parent.parent.parent
@@ -45,6 +46,8 @@ import evaluation.entity_resolution.config as cf
 from evaluation.entity_resolution import fetch_data, sweep
 from evaluation.entity_resolution.config import (
     DB_TABLE,
+    DEFAULT_N_TRIALS,
+    DEFAULT_SEED,
     EXPECTED_FP_STALKER_ROWS,
     FP_STALKER_DB,
     RAW_DATA_DIR,
@@ -56,6 +59,7 @@ from evaluation.entity_resolution.plot_all_sampling import (
     export_summary_csv,
     plot_all_sampling,
 )
+from evaluation.entity_resolution.run import run_eval
 from python_core.device_grouping2.client_os_upgrades import (
     BASE_ATTRIBUTES,
     CLIENT_VERSION,
@@ -262,6 +266,8 @@ def main():
                         help="Output file path (.pdf or .png). Ignored with --both.")
     parser.add_argument("--both", action="store_true",
                         help="Run original and reduced into original/ and reduced/ subdirs, plus full_trial_results.csv with every trial.")
+    parser.add_argument("--jobs", "-j", type=int, default=1,
+                        help="Run the per-regime sweeps in this many parallel processes; results are identical (default: 1)")
     args = parser.parse_args()
 
     fetch_data.fetch()
@@ -273,6 +279,9 @@ def main():
 
     ts = datetime.datetime.now().isoformat().replace(":", "-").replace(".", "-")
     top_dir = RUNS_DIR / f"ua_reduction_{ts}"
+    if args.jobs > 1:
+        _run_parallel(args, top_dir)
+        return
     if not args.both:
         _run_regimes(args, "reduced", top_dir, args.out)
         return
@@ -284,13 +293,47 @@ def main():
     print(f"Per-trial results: {trial_csv}")
 
 
-def _run_regimes(args: argparse.Namespace, condition: str, run_dir: Path, out: Path) -> None:
-    """plot_all_sampling's recompute path (full/n30/n60 under run_dir) for one condition."""
+def _sweep_one(condition: str, window_days: int, run_dir: Path, trial_part: Path | None) -> None:
+    """One regime's run_eval, as plot_all_sampling calls it; top-level so --jobs workers can run it."""
+    db = _use_reduced_db() if condition == "reduced" else contextlib.nullcontext()
+    log = _log_trials(trial_part, condition) if trial_part else contextlib.nullcontext()
+    with db, log:
+        # no_download: main() already fetched; fetch()'s writable DuckDB open would hit the lock across workers
+        run_eval(window_days=window_days, trials=DEFAULT_N_TRIALS, seed=DEFAULT_SEED, run_dir=run_dir,
+                 no_download=True, no_plot=True)
+
+
+def _run_parallel(args: argparse.Namespace, top_dir: Path) -> None:
+    """--jobs: run every (condition, regime) sweep in worker processes, then plot/table them via _run_regimes."""
+    # each run_sweep call seeds its own RNG, so running regimes in separate processes changes no result
+    conditions = ["original", "reduced"] if args.both else ["reduced"]
+    cond_dir = {c: top_dir / c if args.both else top_dir for c in conditions}
+    jobs = [(c, r) for c in conditions for r in REGIMES]
+    parts = {(c, r["key"]): top_dir / f"full_trial_results.{c}_{r['key']}.part.csv" for c, r in jobs} if args.both else {}
+    top_dir.mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+        futures = [pool.submit(_sweep_one, c, r["window_days"], cond_dir[c] / r["key"], parts.get((c, r["key"])))
+                   for c, r in jobs]
+        for future in as_completed(futures):
+            future.result()
+    for c in conditions:
+        csvs = {r["key"]: cond_dir[c] / r["key"] / "results.csv" for r in REGIMES}
+        _run_regimes(args, c, cond_dir[c], None if args.both else args.out, csvs)
+    if args.both:
+        # concatenated in the serial run's row order, then the per-job parts are removed
+        pd.concat([pd.read_csv(p, float_precision="round_trip") for p in parts.values()]).to_csv(top_dir / "full_trial_results.csv", index=False)
+        for p in parts.values():
+            p.unlink()
+        print(f"Per-trial results: {top_dir / 'full_trial_results.csv'}")
+
+
+def _run_regimes(args: argparse.Namespace, condition: str, run_dir: Path, out: Path, regime_csvs: dict | None = None) -> None:
+    """plot_all_sampling's recompute path (full/n30/n60 under run_dir) for one condition, or loads regime_csvs if given."""
     db = _use_reduced_db() if condition == "reduced" else contextlib.nullcontext()
     try:
         with db:
             out = plot_all_sampling(
-                regime_dirs={},
+                regime_dirs=regime_csvs or {},
                 metric=args.metric,
                 vmin=args.vmin,
                 vmax=args.vmax,
