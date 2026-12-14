@@ -20,6 +20,7 @@ Usage:
     uv run python -m evaluation.entity_resolution.ua_reduction --metric bcubed_f1
     uv run python -m evaluation.entity_resolution.ua_reduction --metric mean_bcubed_precision --table
     uv run python -m evaluation.entity_resolution.ua_reduction --metric bcubed_f1 --table --both
+    uv run python -m evaluation.entity_resolution.ua_reduction --diff runs/ua_reduction_<timestamp>
 """
 import argparse
 import contextlib
@@ -39,6 +40,7 @@ if str(_python_core) not in sys.path:
     sys.path.insert(0, str(_python_core))
 
 import duckdb
+import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
@@ -246,7 +248,7 @@ def _checks(orig: pd.DataFrame, total_changed: int) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="Plot 3-panel ER metric heatmaps across sampling regimes, on reduced user agents.")
-    parser.add_argument("--metric", required=True, choices=list(_METRICS.keys()),
+    parser.add_argument("--metric", required="--diff" not in sys.argv, choices=list(_METRICS.keys()),
                         help="Metric to plot (e.g. bcubed_f1, mean_bcubed_precision, mean_bcubed_recall, bcubed_f05).")
     parser.add_argument("--vmin", type=float, default=None,
                         help="Override vmin for color scale.")
@@ -268,7 +270,12 @@ def main():
                         help="Run original and reduced into original/ and reduced/ subdirs, plus full_trial_results.csv with every trial.")
     parser.add_argument("--jobs", "-j", type=int, default=1,
                         help="Run the per-regime sweeps in this many parallel processes; results are identical (default: 1)")
+    parser.add_argument("--diff", type=Path, default=None,
+                        help="Only compute paired reduced-minus-original diffs from an existing --both run folder.")
     args = parser.parse_args()
+    if args.diff:
+        _paired_diffs(args.diff)
+        return
 
     fetch_data.fetch()
     with open(RULES_PATH) as f:
@@ -291,6 +298,33 @@ def main():
         with _log_trials(trial_csv, condition):
             _run_regimes(args, condition, top_dir / condition, None)
     print(f"Per-trial results: {trial_csv}")
+
+
+def _paired_diffs(run_dir: Path, n_boot: int = 2000) -> None:
+    """Reduced minus original per cell over paired trials; writes <run_dir>/paired_diffs.csv."""
+    df = pd.read_csv(run_dir / "full_trial_results.csv", float_precision="round_trip")
+    keys = ["regime", "k", "max_days_client", "trial"]
+    o = df[df.condition == "original"].set_index(keys).sort_index()
+    r = df[df.condition == "reduced"].set_index(keys).sort_index()
+    _check("trials paired", o.index.equals(r.index) and (o.sampled_ids == r.sampled_ids).all(), f"{len(o)} pairs")
+    f1 = lambda p, q: 2 * p * q / (p + q)  # ponytail: no zero guard, BCubed P and R are always > 0
+    rng = np.random.default_rng(DEFAULT_SEED)
+    rows = []
+    for cell, oc in o.groupby(level=[0, 1, 2]):
+        rc = r.loc[oc.index]
+        po, ro, pr, rr = (x.to_numpy() for x in (oc.bcubed_precision, oc.bcubed_recall, rc.bcubed_precision, rc.bcubed_recall))
+        n = len(po)
+        idx = rng.integers(0, n, (n_boot, n))  # F1 is taken from mean P and R, so its SE comes from a paired bootstrap
+        boot_f1 = f1(pr[idx].mean(1), rr[idx].mean(1)) - f1(po[idx].mean(1), ro[idx].mean(1))
+        row = dict(zip(["regime", "k", "max_days_client"], cell), n_trials=n)
+        for name, d in [("precision", pr - po), ("recall", rr - ro), ("trial_f1", f1(pr, rr) - f1(po, ro))]:
+            row.update({f"d_{name}": d.mean(), f"sd_{name}": d.std(ddof=1), f"se_{name}": d.std(ddof=1) / np.sqrt(n)})
+        row.update(d_f1=f1(pr.mean(), rr.mean()) - f1(po.mean(), ro.mean()), se_f1=boot_f1.std(ddof=1))
+        rows.append(row)
+    out = pd.DataFrame(rows)
+    out.to_csv(run_dir / "paired_diffs.csv", index=False)
+    print(out[out.max_days_client == 90].round(4).to_string(index=False))
+    print(f"Paired diffs: {run_dir / 'paired_diffs.csv'}")
 
 
 def _sweep_one(condition: str, window_days: int, run_dir: Path, trial_part: Path | None) -> None:
