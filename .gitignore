@@ -121,3 +121,4 @@ evaluation/user_study/*.pdf
 # evaluation/efficiency/trials/*.csv
 evaluation/efficiency/*.csv
 evaluation/efficiency/*.csv
+.notes/

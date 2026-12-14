@@ -5,6 +5,10 @@ Instead of uploading user data files to a server, this project processes everyth
 
 The Vue frontend is forked and heavily modified from Google's Timesketch [1] (`timesketch/frontend-ng`). See the *License* section below.
 
+**Live app:** https://wispr-lab.github.io/lestrade/
+
+This project was previously developed at `WISPR-lab/data-export-gui`.
+
 ## Architecture & Repository Structure
 
 ### Data Flow (Pyodide in Browser)
@@ -20,7 +24,7 @@ The Vue frontend is forked and heavily modified from Google's Timesketch [1] (`t
 * **`manifests/`**: Platform YAML configurations defining mappings to ECS.
 * **`evaluation/`**: Paper's evaluation scripts and datasets (Secs. 5, 6).
 * **`supplementary_materials/`**: User study survey questionnaire and consultant screening flowcharts.
-* **`UA-Extract-purepy/`**: Pure-Python user-agent parsing package, usually a submodule
+* **`UA-Extract-purepy/`**: Pure-Python user-agent parsing package (vendored from [julianonn/UA-Extract-purepy](https://github.com/julianonn/UA-Extract-purepy))
 * **`scripts/`**: Developer utilities.
 * **`schema.sql`**: SQLite database schema.
 * **`tests/`**: Pytest suite for the Python engine (see [`tests/README.md`](tests/README.md)).

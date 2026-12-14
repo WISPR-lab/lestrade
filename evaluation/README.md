@@ -1,66 +1,30 @@
 # Evaluation
 
-Evaluation scripts and data:
-- **5.1 - Entity Resolution**: `evaluation/entity_resolution/`
-- **5.2 - Time/Memory Performance**: `evaluation/efficiency/`
-- **6 - Misc User Study Scripts**: `evaluation/user_study/`
+Scripts and instructions for running evaluations:
+- **Entity Resolution Evaluation**: `evaluation/entity_resolution/`
+- **Time/Memory Performance Benchmarking**: `evaluation/efficiency/`
+- **User Study Data Analysis**: `evaluation/user_study/`
+
+> **Docker Containers**:
+> * **`web`**: Web application server (`docker compose up web`).
+> * **`eval`**: Terminal CLI for running Python evaluation scripts (`docker compose run --rm eval`).
+
 
 ---
 
-## 5.2 - Time/Memory Performance
+## Entity Resolution Evaluation
 
-The pipeline logs timing (duration, rows, DB calls per stage) on every run, printed as JSON to
-the console and downloaded as `<filename>_mem_perf.csv`. Column/field meanings are documented
-inline in `python_core/performance.py` and `webapp/src/utils/performanceExport.js` — read those,
-not this file, for the current schema.
+This measures how well the device entity resolution pipeline (`python_core/device_grouping2/`) decides whether two authentication or session records came from the same device. Because data exports have very few stable device ID (e.g., serial numbers) and mostly rely on user agent strings, we evaluate against the FPStalker dataset [3] (collected via the AmIUnique platform [4]), where persistent `tracking_id` labels mark records known to originate from the same browser.
 
-Memory sampling (JS heap + WASM heap, per stage) is optional — set `PERFORMANCE_MEMORY_SAMPLING=1`
-**before** `sync_assets.sh` runs (i.e. before `yarn serve`/`yarn build`):
-```bash
-PERFORMANCE_MEMORY_SAMPLING=1 yarn serve
-```
+* **Scripts**:
+  - `fetch_data.py`: Downloads the FPStalker raw dumps and converts them to a local DuckDB database (`evaluation/entity_resolution/data_raw/fp_stalker.duckdb`).
+  - `sweep.py`: Runs parameter sweeps over parameter grid combinations (active timestamp window days, $K$ sampled tracking IDs) and computes **BCubed precision and recall**.
+  - `run.py`: Main CLI entry point orchestrating fetching, parameter grid sweeps, and plot generation.
 
-### Using Data for Efficiency Evaluation
+* **Configuration**:
+  - Default parameters (`K_OPTIONS`, `MAX_DAYS_CLIENT_OPTIONS`, trial count, random seed) live in `config.py`.
+  - Override grid options via CLI flags: `--k`, `--days`, `--trials`, and `--seed`.
 
-The 1x baseline archives are `evaluation/efficiency/data/{google,facebook}_original.zip`, and every
-augmented multiplier is derived from them. They come from research accounts created for Nonnenkamp et al.,
-CCS '25 ([10.1145/3719027.3765147](https://doi.org/10.1145/3719027.3765147)), used here with permission.
-See [_Sample Data_](../README.md#sample-data) in the root README for the full citation and the
-anonymization details. Please cite that paper if you use these archives.
-
-1. **Generate augmented datasets** (if testing scalability):
-   ```bash
-   uv run python -m evaluation.efficiency.augment --platform facebook --multiplier 100
-   uv run python -m evaluation.efficiency.augment --platform google --multiplier 1000
-   ```
-
-2. **Run pipeline with timing/memory profiling enabled** and upload augmented ZIP files through the web UI.
-
-3. **Analyze the downloaded CSV** to measure:
-   - How time/memory scale with data size (1x vs 10x vs 100x vs 1000x)
-   - Which stages are performance bottlenecks
-   - Peak memory usage per stage
-
----
-
-## 5.1 - Entity Resolution Evaluation
-
-This measures how well the device entity resolution pipeline (`python_core/device_grouping2/`) decides
-whether two authentication or session records came from the same device. Because data exports carry no
-ground-truth device labels, we evaluate against the [FPStalker](https://github.com/Spirals-Team/FPStalker)
-browser-fingerprint dataset, which does: its `tracking_id` marks records known to originate from the same
-browser.
-
-- `fetch_data.py` downloads the FPStalker dumps and converts them to a local DuckDB database.
-- `sweep.py` runs the trials: for each cell of the parameter grid it samples K `tracking_id`s, groups their
-  records with our matching rules, and scores the result with **BCubed precision/recall** against the known ids.
-- `run.py` is the CLI entry point that ties those together and plots the output.
-
-The grid defaults (`K_OPTIONS`, `MAX_DAYS_CLIENT_OPTIONS`, trial count, seed) live in `config.py` and can be
-overridden with `--k`, `--days`, `--trials`, and `--seed`.
-
-This is optional and requires substantial disk and memory resources; skip it if you only want to run the
-web app.
 
 ### Docker Configuration
 
@@ -79,51 +43,109 @@ Running outside of Docker is not recommended. You must change your Docker/VM set
    * [WSL](https://learn.microsoft.com/en-us/windows/wsl/wsl-config#configuration-setting-for-wslconfig)
 
 #### Linux users
-* If you are _not_ using a VM to run Docker, proceed (but add the `--memory="8g"` flag").
-* If you are using a VM, ensure disk/memory limits meet the requirments. But you probably already know how to do that...
+* If you are _not_ using a VM to run Docker, proceed (adding the `--memory="8g"` flag).
+* If you are using a VM, ensure disk/memory limits meet the requirements above.
 
 ### Run Instructions
 
-1. **Start the container**:
+> [!NOTE]
+> Entity Resolution is a standalone CLI benchmark that runs inside the `eval` container. It operates independently of the web application (`web`).
+
+1. **Start the evaluation container**:
 
    ```bash
-      # from data-export-gui dir
-      mkdir -p evaluation/entity_resolution/data_raw
-      
-      # mac/windows OR linux with VM
-      docker compose run --rm eval
+   # from project root
+   mkdir -p evaluation/entity_resolution/data_raw
+   
+   # mac/windows OR linux with VM
+   docker compose run --rm eval
 
-      # if linux w/o VM
-      docker compose run --rm eval --memory="8g" # or "4g", etc.
+   # linux without VM (optional memory limit)
+   docker compose run --rm eval --memory="8g"
    ```
-   This will put you in an interactive bash session inside the container (at `/workspace`). The raw datasets will be downloaded to Docker named volume (`data_raw`) mounted at `evaluation/entity_resolution/data_raw` to speed up the SQLite writes.
+   This opens an interactive bash shell inside the container (`/workspace`). Type `exit` (or press `Ctrl+D`) to leave when finished.
 
-2. Inside the container shell, **download data and run evaluation**:
+
+
+
+2. Inside the container shell, **run the evaluation**:
    ```bash
-   uv run python -m evaluation.entity_resolution.run
+   # Sweeps all 3 regimes (Full Dataset, Window N=30d, Window N=60d), outputs 3-panel heatmaps and summary_table.csv in 1 command:
+   uv run python -m evaluation.entity_resolution.plot_all_sampling --metric bcubed_f1 --table
 
-   # Draw K tracking_ids active within a random 30-day timestamp window:
-   uv run python -m evaluation.entity_resolution.run --window-days 30
+   # (Optional) Re-plot metrics from saved results without re-computing sweeps:
+   # <timestamp> is the run data folder created by the first step
+   uv run python -m evaluation.entity_resolution.plot_all_sampling \
+       --full evaluation/entity_resolution/runs/fp_stalker_<timestamp>/full/results.csv \
+       --n30  evaluation/entity_resolution/runs/fp_stalker_<timestamp>/n30/results.csv \
+       --n60  evaluation/entity_resolution/runs/fp_stalker_<timestamp>/n60/results.csv \
+       --metric bcubed_f1 # (or mean_bcubed_precision, mean_bcubed_recall, bcubed_f05)
+
    ```
+
 
 ---
 
-## 6 - Misc User Study Scripts
+## Time/Memory Performance Evaluation
 
-Scripts for analyzing qualitative user study data (`evaluation/user_study/`):
+All python evaluation commands below are run inside the interactive `eval` container environment from Section 5.1 (`docker compose run --rm eval`).
 
-- **Inter-Rater Reliability (`irr.py`)**: Computes Krippendorff's alpha from any coding CSV formatted with two coders' entries.
+Pre-computed trial logs across 1x, 10x, 100x, and 1000x runs are already committed in `evaluation/efficiency/trials/`.
+
+### 1. Reproduce Performance Summary Table (Pre-computed Data)
+
+Generate the paper's efficiency benchmark summary table:
+```bash
+uv run python -m evaluation.efficiency.summarize_trials
+```
+*Outputs `evaluation/efficiency/stats_by_export.csv` (overall summary) and `stats_by_stage.csv` (per-stage breakdown).*
+
+### 2. (Optional) Run Fresh Profiling from Scratch
+
+To generate new augmented datasets (derived from 1x baseline archives [2]) and profile fresh runs:
+
+1. **Generate augmented datasets**:
+   ```bash
+   uv run python -m evaluation.efficiency.batch_augment
+   ```
+
+2. **Profile runs in Web UI**:
+   If the web application (`web`) is running in another terminal window, stop it first:
+
+   ```bash
+   docker compose down
+   ```
+   Relaunch with memory sampling enabled:
+   ```bash
+   PERFORMANCE_MEMORY_SAMPLING=1 docker compose up web
+   ```
+   Upload each archive at `http://localhost:5001`. Move downloaded CSV log files from your Downloads folder into `evaluation/efficiency/trials/`:
+   ```bash
+   mkdir -p evaluation/efficiency/trials
+   mv ~/Downloads/*_mem_perf.csv evaluation/efficiency/trials/
+   ```
+
+3. **Re-generate table**: Re-run `uv run python -m evaluation.efficiency.summarize_trials` above.
+
+
+---
+
+## User Study Analysis Scripts
+
+User study CSV files are omitted from the repository to protect participant privacy.
+
+### Execution
+
+- **Inter-Rater Reliability (`irr.py`)**:
   ```bash
   uv run python evaluation/user_study/irr.py <path/to/codes.csv>
   ```
-- **Feature Usage Chart (`feature_use_chart.py`)**: Generates feature usage plots (`feature_use.pdf`) from a summary CSV.
+- **Feature Usage Chart (`feature_use_chart.py`)**:
   ```bash
   uv run python evaluation/user_study/feature_use_chart.py
   ```
 
 ### Input CSV Formats
-
-User study CSV files are omitted from the repository to protect participant privacy. To run these scripts on your own data, format your input CSVs as follows:
 
 #### Qualitative Coding CSV (for `irr.py`)
 
@@ -131,12 +153,17 @@ User study CSV files are omitted from the repository to protect participant priv
 |---|---|---|---|---|---|---|---|
 | pN | 1 | Event Type Filter | Event Type Filter | Unprompted | Unprompted | Positive | Mixed |
 
-
 #### Feature Usage Summary CSV (for `feature_use_chart.py`)
 
 | feature | P1 | P2 | ... |
 |---|---|---|---|
 | Add/Remove Tag | Unprompted | Prompted | ... |
 | Devices View | Prompted | Unprompted | ... |
+
+---
+
+## References
+
+See main root [`README.md`](../README.md#references).
 
 

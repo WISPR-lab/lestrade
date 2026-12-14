@@ -69,7 +69,7 @@ let config = null;
 // interval while memory sampling is on. getJsHeapBytes() is what performance.py calls.
 let lastJsHeapBytes = null;
 self.getJsHeapBytes = () => lastJsHeapBytes;
-let baseUrl = null; // e.g. "https://.../data-export-gui/"
+let baseUrl = null; // e.g. "https://.../lestrade/"
 let opfsMountPoint = null; // e.g. "/mnt/data" — Emscripten path where OPFS root is mounted
 const isFirefox = navigator.userAgent.toLowerCase().includes('firefox');
 const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent); // excludes Chrome (which also contains 'Safari')
