@@ -1,0 +1,364 @@
+manifest_version: 2
+id: facebook
+ecs_version: "9.4.0-dev"
+target: "Facebook"
+last_updated: "2025-02-04"
+
+files:
+  - id: "fb_account_activity"
+    path: "security_and_login_information/account_activity.json"
+    parser:
+      format: "json"
+      json_root: "account_activity_v2[]"
+
+  - id: "fb_logins_logouts"
+    path: "security_and_login_information/logins_and_logouts.json"
+    parser:
+      format: "json"
+      json_root: "account_accesses_v2[]"
+
+  - id: "fb_record_details"
+    path: "security_and_login_information/record_details.json"
+    parser:
+      format: "json"
+      json_root: "admin_records_v2[]"
+
+  - id: "fb_download_requests"
+    path: "your_facebook_activity/other_activity/your_information_download_requests.json"
+    parser:
+      format: "json_label_values"
+      json_root: "[]"
+
+  - id: "fb_registration_info"
+    path: "security_and_login_information/registration_information.json"
+    parser:
+      format: "json_label_values"
+      json_root: "[]"
+
+  - id: "fb_mobile_devices"
+    path: "security_and_login_information/mobile_devices.json"
+    parser:
+      format: "json"
+      json_root: "devices_v2[]"
+
+  - id: "fb_profile_devices"
+    path: "personal_information/profile_information/your_devices.json"
+    parser:
+      format: "json_label_values"
+      json_root: "[]"
+
+  - id: "fb_recognized_devices"
+    path: "security_and_login_information/recognized_devices.json"
+    parser:
+      format: "json"
+      json_root: "recognized_devices_v2[]"
+
+  - id: "fb_active_sessions"
+    path: "security_and_login_information/where_you're_logged_in.json"
+    parser:
+      format: "json"
+      json_root: "active_sessions_v2[]"
+
+
+views:
+
+  # -------------------------- LOGIN EVENTS --------------------------
+  - file: 
+      id: "fb_account_activity"
+      where:
+        {source: "action", op: "==", value: "Login"}
+    static:
+      event.action: "user_login"
+      event.kind: "event"
+      event.category: ["authentication", "session"]
+      event.type: ["start"]
+      event.outcome: "success"
+    fields: &fb_account_activity
+      - {target: "@timestamp", source: "timestamp", type: "datetime"}
+      - {target: "client.ip", source: "ip_address", type: "string"}
+      - {target: "user_agent.original", source: "user_agent", type: "string"}
+      - {target: "client.session.id", source: "datr_cookie", type: "string"}
+      - {target: "geo.city_name", source: "city", type: "string"}
+      - {target: "geo.country_iso_code", source: "country", type: "string"}
+      - {target: "geo.region_iso_code", source: "region", type: "string"}
+      - {target: "server.domain", source: "site_name", type: "string"}
+
+
+  - file:
+      id: "fb_logins_logouts"
+      where:
+        {source: "action", op: "==", value: "Login"}
+    static:
+      event.action: "user_login"
+      event.kind: "event"
+      event.category: ["authentication", "session"]
+      event.type: ["start"]
+      event.outcome: "success"
+    fields: &fb_logins_logouts
+      - {target: "@timestamp", source: "timestamp", type: "datetime"}
+      - {target: "client.ip", source: "ip_address", type: "string"}
+      - {target: "server.domain", source: "site", type: "string"}
+
+  # -------------------------- MISC CHECKPOINT EVENTS ------------------------
+  - file:
+      id: "fb_record_details"
+      where:
+        logic: "any"
+        conditions:
+        - {source: "event", op: "==", value: "Checkpoint"}
+        - {source: "event", op: "startswith", value: "Checkpoint:*"}
+        - {source: "event", op: "==", value: "Two-factor authentication"}
+    static:
+      event.action: "auth_challenge_init"
+      event.kind: "event"
+      event.category: ["authentication"]
+      event.type: ["info"]
+    fields: &fb_record_details
+      - {target: "@timestamp", source: "session.created_timestamp", type: "datetime"}
+      - {target: "client.ip", source: "session.ip_address", type: "string"}
+      - {target: "user_agent.original", source: "session.user_agent", type: "string"}
+      - {target: "client.session.id", source: "session.datr_cookie", type: "string"}
+      - {target: "geo.city_name", source: "session.city", type: "string"}
+
+  - file:
+      id: "fb_record_details"
+      where:
+        {source: "event", op: "==", value: "Checkpoint Passed"}
+    static:
+      event.action: "auth_challenge_complete"
+      event.kind: "event"
+      event.category: ["authentication"]
+      event.type: ["info"]
+      event.outcome: "success"
+    fields:  *fb_record_details
+
+
+  # -------------------------- LOGOUT EVENTS ------------------------
+  - file:
+      id: "fb_account_activity"
+      where:
+        {source: "action", op: "==", value: "Log out"}
+    static:
+      event.action: "user_logout"
+      event.kind: "event"
+      event.category: ["authentication", "session"]
+      event.type: ["end"]
+    fields: *fb_account_activity
+
+  - file:
+      id: "fb_logins_logouts"
+      where:
+        {source: "action", op: "==", value: "Log out"}
+    static:
+      event.action: "user_logout"
+      event.kind: "event"
+      event.category: ["authentication", "session"]
+      event.type: ["end"]
+    fields: *fb_logins_logouts
+
+
+# -------------------------- SESSION REFRESHES -----------------
+
+  - file:
+      id: "fb_account_activity"
+      where:
+        logic: "any"
+        conditions:
+        - {source: "action", op: "==", value: "Web Session Terminated"}
+        - {source: "action", op: "==", value: "Mobile Session Terminated"}
+        - {source: "action", op: "==", value: "Api Session Terminated"}
+    static:
+      event.action: "session_terminated"
+      event.kind: "event"
+      event.category: ["authentication", "session"]
+      event.type: ["info"]
+    fields:
+      - {target: "@timestamp", source: "timestamp", type: "datetime"}
+      - {target: "client.ip", source: "ip_address", type: "string"}
+      - {target: "user_agent.original", source: "user_agent", type: "string"}
+      - {target: "client.session.id", source: "datr_cookie", type: "string"}
+      - {target: "geo.city_name", source: "city", type: "string"}
+      - {target: "geo.country_iso_code", source: "country", type: "string"}
+      - {target: "geo.region_iso_code", source: "region", type: "string"}
+      - {target: "server.domain", source: "site_name", type: "string"}
+      - {target: "client.session.type", source: "action", type: "string"}
+
+  - file: 
+      id: "fb_account_activity"
+      where:
+        {source: "action", op: "==", value: "Session updated"}
+    static:
+      event.action: "session_refresh"
+      event.kind: "event"
+      event.category: ["authentication", "session"]
+      event.type: ["info"]
+    fields: *fb_account_activity
+
+# -------------------------- PWD CHANGE ------------------------
+  - file:
+      id: "fb_account_activity"
+      where:
+        {source: "action", op: "==", value: "Password Change"}
+    static:
+      event.action: "user_password_change"
+      event.kind: "event"
+      event.category: ["iam"]
+      event.type: ["change"]
+    fields: *fb_account_activity
+
+  - file:
+      id: "fb_record_details"
+      where:
+        {source: "event", op: "==", value: "Password Change"}
+    static:
+      event.action: "user_password_change"
+      event.kind: "event"
+      event.category: ["iam"]
+      event.type: ["change"]
+    fields: *fb_record_details
+
+  - file:
+      id: "fb_account_activity"
+      where:
+        {source: "action", op: "==", value: "Requested Password Reset"}
+    static:
+      event.action: "password_reset_request"
+      event.kind: "event"
+      event.category: ["iam"]
+      event.type: ["change"]
+    fields: *fb_account_activity
+
+
+# -------------------------- EMAIL CHANGE ------------------------
+
+  - file:
+      id: "fb_account_activity"
+      where:
+        {source: "action", op: "==", value: "Email Added"}
+    static:
+      event.action: "email_address_change"
+      event.kind: "event"
+      event.category: ["iam"]
+      event.type: ["change"]
+    fields: *fb_account_activity
+
+  - file:
+      id: "fb_record_details"
+      where:
+        {source: "event", op: "==", value: "Email Added"}
+    static:
+      event.action: "email_address_change"
+      event.kind: "event"
+      event.category: ["iam"]
+      event.type: ["change"]
+    fields:
+      - {target: "@timestamp", source: "session.created_timestamp", type: "datetime"}
+      - {target: "client.ip", source: "session.ip_address", type: "string"}
+      - {target: "user_agent.original", source: "session.user_agent", type: "string"}
+      - {target: "client.session.id", source: "session.datr_cookie", type: "string"}
+      - {target: "user.email.new", source: "new_email", type: "string"}
+      - {target: "user.email.old", source: "old_email", type: "string"}
+
+  
+
+
+# -------------------------- misc activity ------------------------
+  - file:
+      id: "fb_download_requests"
+    static:
+      event.action: "data_export_request"
+      event.kind: "event"
+      event.category: ["iam"]
+      event.type: ["creation"]
+    fields:
+      - {target: "@timestamp", source: "timestamp", type: "datetime"}
+      - {target: "event.end", source: "Request completion time", type: "datetime"}
+
+  - file:
+      id: "fb_registration_info"
+    static:
+      event.action: "account_creation"
+      event.kind: "event"
+      event.category: ["iam"]
+      event.type: ["creation"]
+    fields:
+      - {target: "@timestamp", source: "timestamp", type: "datetime"}
+      - {target: "user_agent.client_name", source: "App used for registration", type: "string"}
+
+  # -------------------------- AUTHENTICATED DEVICES ------------------------
+  - file:
+      id: "fb_mobile_devices"
+    static:
+      event.kind: "state"
+      event.category: ["authentication", "session"]
+      event.type: ["info"]
+      entity.type: "application"
+      entity.sub_type: "app_registration"
+    fields:
+      - {target: "entity.last_seen_timestamp", source: "update_time", type: "datetime"}
+      - {target: "device.model.identifier", source: "type", type: "string"}
+      - {target: "user_agent.os.full", source: "os", type: "string"}
+      - {target: "device.id.facebook", source: ["push_tokens[0].device_id", "family_device_id"], type: "string", transform: "coalesce"}
+      - {target: "device.id.google_ad", source: "advertiser_id", type: "string"}
+      - {target: "device.locale", source: "device_locale", type: "string"}
+  #     - {target: "device.id.facebook.ad", source: "advertiser_id", type: "string"} # TODO add advertiser id
+
+  - file:
+      id: "fb_profile_devices"
+    static:
+      event.kind: "state"
+      event.category: ["authentication", "session"]
+      event.type: ["info"]
+      entity.type: "application"
+      entity.sub_type: "app_registration"
+    fields:
+      - {target: "device.id.facebook", source: "'Device ID'", type: "string"}
+      - {target: "entity.first_seen_timestamp", source: "'Device ID details'.first_seen_time", type: "datetime"}
+      - {target: "entity.last_seen_timestamp", source: "'Device ID details'.last_seen_time", type: "datetime"}
+      - {target: "device.product.id", source: "Hardware ID", type: "string"}
+      # Google Advertising ID (resettable advertiser ID). Dev docs: https://developer.android.com/training/articles/user-data-ids#advertising-id
+      - {target: "device.id.google_ad", source: "Google advertiser ID", type: "string"}
+      - {target: "user_agent.os.type", source: "OS type", type: "string"}
+      - {target: "user_agent.os.version", source: "OS version", type: "string"}
+      - {target: "device.model.identifier", source: "Device type", type: "string"}
+      - {target: "device.manufacturer", source: "Manufacturer", type: "string"}
+      - {target: "user_agent.original", source: "User agent", type: "string"}
+      # Settings.Secure.ANDROID_ID (app-scoped hex string). Dev docs: https://developer.android.com/training/articles/user-data-ids#secure-id
+      - {target: "device.id.android_secure", source: "Android ID", type: "string"}
+      - {target: "device.screen_resolution", source: "Screen size", type: "string"} # is tablet? todo + current cores
+    
+
+  - file:
+      id: "fb_recognized_devices"
+    static:
+      event.kind: "state"
+      event.category: ["authentication", "session"]
+      event.type: ["info"]
+      entity.type: "session"
+      entity.sub_type: "trusted_cookie"
+    fields:
+      - {target: "entity.first_seen_timestamp", source: "created_timestamp", type: "datetime"}
+      - {target: "entity.last_seen_timestamp", source: "updated_timestamp", type: "datetime"}
+      - {target: "user_agent.original", source: "user_agent", type: "string"}
+      - {target: "client.ip", source: "ip_address", type: "string"}
+      - {target: "user_agent.client_name", source: "name", type: "string"}
+      - {target: "client.session.id", source: "datr_cookie", type: "string"}
+
+
+  - file:
+      id: "fb_active_sessions"
+    static:
+      event.kind: "state"
+      event.category: ["authentication", "session"]
+      event.type: ["info"]
+      entity.type: "session"
+    fields:
+      - {target: "entity.first_seen_timestamp", source: "created_timestamp", type: "datetime"}
+      - {target: "entity.last_seen_timestamp", source: "updated_timestamp", type: "datetime"}
+      - {target: "client.ip", source: "ip_address", type: "string"}
+      - {target: "user_agent.original", source: "user_agent", type: "string"}
+      - {target: "client.session.id", source: "datr_cookie", type: "string"}
+      - {target: "device.model.name", source: "device", type: "string"}
+      - {target: "geo.name", source: "location", type: "string"}
+      - {target: "user_agent.client_name", source: "app", type: "string"}
+      - {target: "client.session.type", source: "session_type", type: "string"}

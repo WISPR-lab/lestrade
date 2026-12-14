@@ -1,0 +1,21 @@
+<!DOCTYPE html><html lang=en><head><meta name=csrf-token content="{{ csrf_token() }}"><meta charset=utf-8><meta http-equiv=X-UA-Compatible content="IE=edge"><meta name=viewport content="width=device-width,initial-scale=1"><link rel=icon type=image/svg+xml href=/lestrade/favicon.svg><title>LEStrADE</title><script>if (window.crossOriginIsolated) {
+        sessionStorage.removeItem('coi_reload_attempted');
+      }
+      window.coi = {
+        doReload: () => {
+          const key = 'coi_reload_attempted';
+          if (!sessionStorage.getItem(key)) {
+            sessionStorage.setItem(key, 'true');
+            window.location.reload();
+          } else {
+            console.warn('[COI] Reload attempted, skipping further reloads to prevent loop.');
+          }
+        }
+      };
+      if (navigator.serviceWorker && !navigator.serviceWorker.controller) {
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!window.crossOriginIsolated) {
+            window.location.reload();
+          }
+        });
+      }</script><script src=/lestrade/coi-serviceworker.min.js></script><link href=/lestrade/css/chunk-vendors.8c6243fa.css rel=preload as=style><link href=/lestrade/css/index.29605aa2.css rel=preload as=style><link href=/lestrade/js/chunk-vendors.5b584b88.js rel=preload as=script><link href=/lestrade/js/index.9fb5066d.js rel=preload as=script><link href=/lestrade/css/chunk-vendors.8c6243fa.css rel=stylesheet><link href=/lestrade/css/index.29605aa2.css rel=stylesheet></head><body><div id=app></div><script src=/lestrade/js/chunk-vendors.5b584b88.js></script><script src=/lestrade/js/index.9fb5066d.js></script></body></html>
