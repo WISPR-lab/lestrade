@@ -23,7 +23,7 @@ This project was previously developed at `WISPR-lab/data-export-gui`.
 * **`python_core/`**: Python data engine, entity resolution, and parsing logic.
 * **`manifests/`**: Platform YAML configurations defining mappings to ECS.
 * **`evaluation/`**: Paper's evaluation scripts and datasets (Secs. 5, 6).
-* **`supplementary_materials/`**: User study survey questionnaire and consultant screening flowcharts.
+* **`supplementary_materials/`**: User study protocol, codebook, mock consultation briefing sheet, demographic survey, and consultant screening flowcharts.
 * **`UA-Extract-purepy/`**: Pure-Python user-agent parsing package (vendored from [julianonn/UA-Extract-purepy](https://github.com/julianonn/UA-Extract-purepy))
 * **`scripts/`**: Developer utilities.
 * **`schema.sql`**: SQLite database schema.

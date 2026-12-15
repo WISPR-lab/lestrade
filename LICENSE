@@ -18,6 +18,16 @@ manifests/
   surveillance infrastructure.
 
 --------------------------------------------------------------------------------
+UA-Extract-purepy/
+  Vendored from https://github.com/julianonn/UA-Extract-purepy, a fork of
+  https://github.com/pranavagrawal321/UA-Extract (Python port of
+  thinkwelltwd/device_detector). Code licensed under the MIT License, see
+  UA-Extract-purepy/LICENSE. Regex YAML files under ua_extract/regexes/ are from
+  Matomo Device Detector (https://github.com/matomo-org/device-detector) and are
+  licensed under the GNU LGPL v3 or later, see UA-Extract-purepy/COPYING.LESSER
+  and UA-Extract-purepy/COPYING.
+
+--------------------------------------------------------------------------------
 All other files in this repository (evaluation/, supplementary_materials/ tests/, schema.sql, etc.) are
 copyright WISPR-lab and are made available for academic research and
 non-commercial use only.
