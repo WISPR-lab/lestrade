@@ -171,9 +171,8 @@
       <footer class="py-4 text-center">
         <p class="text-caption secondary--text mb-0">
           &copy; 2026 - WISPR Lab
-          <!-- &nbsp;|&nbsp; -->
-          <!-- <v-btn text x-small href="#">Privacy</v-btn>
-          <v-btn text x-small href="#">Terms</v-btn> -->
+          &nbsp;|&nbsp;
+          <router-link to="/privacy">Privacy Policy &amp; Terms of Use</router-link>
         </p>
       </footer>
     </div>

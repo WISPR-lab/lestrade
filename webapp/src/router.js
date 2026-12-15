@@ -25,6 +25,7 @@ import Home from './views/Home.vue'
 import Events from './views/Events.vue'
 import Project from './views/Project.vue'
 import HowToRequest from './views/HowToRequest.vue'
+import Privacy from './views/Privacy.vue'
 import DevicesMockup from './views/DevicesMockup.vue'
 import DebugOPFS from './views/DebugOPFS.vue'
 import { callPyodideWorker } from '@/pyodide/pyodide-client.js'
@@ -47,6 +48,11 @@ const routes = [
     name: 'HowToRequest',
     path: '/how-to-request',
     component: HowToRequest,
+  },
+  {
+    name: 'Privacy',
+    path: '/privacy',
+    component: Privacy,
   },
   {
     // Demo layout
