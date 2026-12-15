@@ -33,78 +33,6 @@ limitations under the License.
         </v-list-item-content>
       </v-list-item>
 
-      <!-- AI Powered Features Main Setting -->
-      <v-list-item>
-        <v-list-item-action>
-          <v-tooltip bottom>
-            <template v-slot:activator="{ on, attrs }">
-              <div v-on="isAnyFeatureAvailable ? {} : on" v-bind="attrs">
-                <v-switch
-                  v-model="settings.aiPoweredFeaturesMain"
-                  color="primary"
-                  @change="updateAiFeatures"
-                  :disabled="!isAnyFeatureAvailable"
-                ></v-switch>
-              </div>
-            </template>
-            <span>This feature requires an LLM provider to be configured. Please contact your administrator.</span>
-          </v-tooltip>
-        </v-list-item-action>
-        <v-list-item-content>
-          <v-list-item-title>AI powered features (experimental)</v-list-item-title>
-          <v-list-item-subtitle>Main switch to enable or disable all experimental AI features</v-list-item-subtitle>
-        </v-list-item-content>
-      </v-list-item>
-
-      <!-- Child Setting: Event Summarization -->
-      <v-list-item>
-        <v-list-item-action class="ml-8">
-          <v-tooltip bottom>
-            <template v-slot:activator="{ on, attrs }">
-              <div v-on="isFeatureAvailable('llm_summarize') ? {} : on" v-bind="attrs">
-                <v-switch
-                  v-model="settings.eventSummarization"
-                  color="primary"
-                  @change="saveSettings()"
-                  :disabled="!settings.aiPoweredFeaturesMain || !isFeatureAvailable('llm_summarize')"
-                ></v-switch>
-              </div>
-            </template>
-            <span>Event summarization requires an LLM provider to be configured. Please contact your administrator.</span>
-          </v-tooltip>
-        </v-list-item-action>
-        <v-list-item-content class="ml-8">
-          <v-list-item-title>Event summarization</v-list-item-title>
-          <v-list-item-subtitle
-            >Enable AI powered summarization of events</v-list-item-subtitle
-          >
-        </v-list-item-content>
-      </v-list-item>
-
-      <!-- Child Setting: AI Generated Queries -->
-      <v-list-item>
-        <v-list-item-action class="ml-8">
-          <v-tooltip bottom>
-            <template v-slot:activator="{ on, attrs }">
-              <div v-on="isFeatureAvailable('nl2q') ? {} : on" v-bind="attrs">
-                <v-switch
-                  v-model="settings.generateQuery"
-                  color="primary"
-                  @change="saveSettings()"
-                  :disabled="!settings.aiPoweredFeaturesMain || !isFeatureAvailable('nl2q')"
-                ></v-switch>
-              </div>
-            </template>
-            <span>AI query generation requires an LLM provider to be configured. Please contact your administrator.</span>
-          </v-tooltip>
-        </v-list-item-action>
-        <v-list-item-content class="ml-8">
-          <v-list-item-title>AI generated queries</v-list-item-title>
-          <v-list-item-subtitle
-            >Enable experimental AI query suggestions for DFIQ questions</v-list-item-subtitle
-          >
-        </v-list-item-content>
-      </v-list-item>
     </v-list>
   </v-card>
 </template>
@@ -140,12 +68,6 @@ export default {
     userSettings() {
       return this.$store.state.settings
     },
-    llmFeatures() {
-      return this.systemSettings.LLM_FEATURES_AVAILABLE || {}
-    },
-    isAnyFeatureAvailable() {
-      return Object.values(this.llmFeatures).some(available => available === true)
-    },
   },
   methods: {
     saveSettings() {
@@ -160,16 +82,6 @@ export default {
         color: 'success',
         timeout: 2000,
       })
-    },
-    updateAiFeatures() {
-      if (!this.settings.aiPoweredFeaturesMain) {
-        this.settings.eventSummarization = false
-        this.settings.generateQuery = false
-      }
-      this.saveSettings()
-    },
-    isFeatureAvailable(featureName) {
-      return this.llmFeatures[featureName] === true
     },
   },
   mounted() {
