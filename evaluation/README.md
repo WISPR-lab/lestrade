@@ -83,6 +83,16 @@ Running outside of Docker is not recommended. You must change your Docker/VM set
 
    ```
 
+3. **(Optional) Reduced user agents**: FPStalker was collected in 2015-2017, before browsers reduced the information in their user-agent strings. `ua_reduction.py` rewrites each user agent the way present-day browsers report it (rules in `ua_reduction_rules.json`), then runs the same three sampling regimes on the rewritten data.
+   ```bash
+   # original and reduced side by side, with summary tables
+   uv run python -m evaluation.entity_resolution.ua_reduction --metric bcubed_f1 --table --both
+
+   # paired reduced-minus-original differences from that run
+   uv run python -m evaluation.entity_resolution.ua_reduction --diff evaluation/entity_resolution/runs/ua_reduction_<timestamp>
+   ```
+   Add `--jobs 3` to run the three regimes in parallel (results are identical). Output goes to `evaluation/entity_resolution/runs/ua_reduction_<timestamp>/`.
+
 
 ---
 
@@ -91,6 +101,8 @@ Running outside of Docker is not recommended. You must change your Docker/VM set
 All python evaluation commands below are run inside the interactive `eval` container environment from Section 5.1 (`docker compose run --rm eval`).
 
 Pre-computed trial logs across 1x, 10x, 100x, and 1000x runs are already committed in `evaluation/efficiency/trials/`.
+
+The 1x baseline archives are `evaluation/efficiency/data/{google,facebook}_original.zip`, and every augmented multiplier is derived from them. They come from research accounts created for Nonnenkamp et al., CCS '25 ([10.1145/3719027.3765147](https://doi.org/10.1145/3719027.3765147)), used here with permission. The accounts belong to research personas (Sam and Alex). Please cite that paper if you use these archives.
 
 ### 1. Reproduce Performance Summary Table (Pre-computed Data)
 
@@ -104,9 +116,10 @@ uv run python -m evaluation.efficiency.summarize_trials
 
 To generate new augmented datasets (derived from 1x baseline archives [2]) and profile fresh runs:
 
-1. **Generate augmented datasets**:
+1. **Generate augmented datasets** (all multipliers, or one at a time):
    ```bash
    uv run python -m evaluation.efficiency.batch_augment
+   uv run python -m evaluation.efficiency.augment --platform google --multiplier 1000
    ```
 
 2. **Profile runs in Web UI**:
